@@ -12,6 +12,8 @@ A tiny command-line assistant written in Python, made while learning the basics.
 |---------|--------------|
 | `time`  | Shows the current time |
 | `date`  | Shows today's date |
+| `note`  | Asks what to remember and saves it with today's date |
+| `notes` | Shows all your saved notes, numbered |
 | `help`  | Lists the commands |
 | `bye`   | Says goodbye and exits |
 

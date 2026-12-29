@@ -6,6 +6,9 @@ __pycache__/
 venv/
 .venv/
 
+# Your private notes
+notes.txt
+
 # Editor and system files
 .vscode/
 .DS_Store
