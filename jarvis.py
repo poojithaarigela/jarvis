@@ -1,5 +1,11 @@
 from datetime import datetime
 
+# Make the goodbye message, using a default name if none was given
+def goodbye(name):
+    if name.strip() == "":
+        name = "Poojitha"
+    return "Goodbye, " + name + "! See you soon."
+
 # Pick a greeting based on the time of day
 hour = datetime.now().hour
 
@@ -58,7 +64,7 @@ while True:
 
     # Say goodbye and stop the loop
     elif command == "bye":
-        print("Goodbye, " + name + "! See you soon.")
+        print(goodbye(name))
         break
 
     # Anything else is a command Jarvis doesn't know
