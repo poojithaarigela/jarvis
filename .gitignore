@@ -13,3 +13,7 @@ notes.txt
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Speech model for voice mode (downloaded separately)
+vosk-model-*/
+vosk-model-*.zip
