@@ -1,23 +1,44 @@
 # Jarvis's voice: speaking out loud, listening, and matching phrases to commands.
 # The voice libraries are only loaded when they are needed, so typing works without them.
 import gc
-import json
 import queue
+import time
 from pathlib import Path
 
-# The speech model folder sits next to this file
-MODEL_NAME = "vosk-model-small-en-in-0.4"
-MODEL_FOLDER = Path(__file__).parent / MODEL_NAME
+# The speech model is downloaded once, into a folder next to this file
+MODEL_NAME = "small.en"
+MODEL_FOLDER = Path(__file__).parent / ("whisper-" + MODEL_NAME)
+MODEL_SIZE = "500 MB"
 
-# Jarvis goes back to typing after this many silent tries, each this many seconds long
-SILENT_TRIES = 3
-SECONDS_PER_TRY = 8
+# Names the model should expect to hear, so it spells them correctly
+HOTWORDS = "Enigma Lab, Student Vault, GitHub, LeetCode, TryHackMe, Jarvis"
+
+# Whisper needs 16000 samples a second. The microphone sends them in pieces this many seconds long
+SAMPLE_RATE = 16000
+SECONDS_PER_PIECE = 0.1
 
 # How much sound to throw away before listening, so Jarvis doesn't hear the end of its own reply
 SECONDS_TO_SKIP = 0.5
 
-# The microphone sends sound in pieces this many seconds long
-SECONDS_PER_PIECE = 0.25
+# How long to measure the room noise. Speech must be this many times louder than the noise
+SECONDS_OF_ROOM_NOISE = 0.5
+TIMES_LOUDER = 3
+
+# Even in a silent room, anything quieter than this isn't speech (0 is silence, 1 is the loudest)
+QUIETEST_SPEECH = 0.005
+
+# Sounds shorter than this are ignored, like a click or a tap
+SHORTEST_SPEECH = 0.2
+
+# Keep this much sound from before the speech started, so the first word isn't cut off
+SECONDS_TO_KEEP_BEFORE = 0.5
+
+# A sentence ends after this much silence, or when it reaches the longest length
+SECONDS_OF_SILENCE = 1
+LONGEST_RECORDING = 30
+
+# Jarvis goes back to typing after this many seconds without hearing any words
+SECONDS_BEFORE_GIVING_UP = 25
 
 # Commands are short. Anything longer is probably other people talking (notes can be any length)
 MOST_COMMAND_WORDS = 8
@@ -43,15 +64,17 @@ NOTE_PHRASES = [
 # Little words between the note phrase and the note, like "remember to buy milk"
 NOTE_JOINING_WORDS = ["that", "to", "saying"]
 
+# Whisper adds these around words. They are taken off before matching
+PUNCTUATION = ".,?!:;\"'()-\u2026\u2018\u2019\u201c\u201d"
+
 # Ways to start an open command. The last two are how the model sometimes mishears "open"
 OPEN_PHRASES = ["open", "oh penn", "oh pen"]
 
-# Short sounds the model often "hears" in background noise
-NOISE = ["", "the", "a", "huh", "uh", "um", "hmm", "oh"]
+# Words the model often "hears" in background noise
+NOISE = ["", "the", "a", "huh", "uh", "um", "hmm", "oh", "you", "thank you", "thanks for watching"]
 
 # These are filled in by start() and speak()
 model = None
-sample_rate = 16000
 speaker_failed = False
 
 
@@ -94,40 +117,41 @@ def forget_typing():
 
 # Get the speech model and microphone ready. Returns True if voice mode can start
 def start():
-    global model, sample_rate
+    global model
     try:
         import sounddevice
-        import vosk
+        from faster_whisper import WhisperModel, download_model
     except Exception:
-        print("Voice mode needs some extra libraries. Install them with:")
-        print("  python -m pip install -r requirements.txt")
+        print("Voice mode needs some extra libraries. The README explains how to set it up.")
         return False
 
-    if not MODEL_FOLDER.is_dir():
-        print("I can't find my speech model, the folder " + MODEL_NAME + ".")
-        print("The README explains how to download it.")
+    # Download the model the first time only
+    try:
+        if not (MODEL_FOLDER / "model.bin").is_file():
+            print("I need to download my speech model once, about " + MODEL_SIZE + ". This can take a few minutes...")
+            download_model(MODEL_NAME, output_dir=str(MODEL_FOLDER))
+    except KeyboardInterrupt:
+        print("Okay, I stopped the download.")
+        return False
+    except Exception:
+        print("I couldn't download my speech model. Check your internet connection and try again.")
         return False
 
+    # Load the model, unless it's still loaded from last time
     try:
         if model is None:
             print("Loading my speech model...")
-            vosk.SetLogLevel(-1)  # Hide Vosk's technical messages
-            model = vosk.Model(str(MODEL_FOLDER))
+            model = WhisperModel(str(MODEL_FOLDER), device="cpu", compute_type="int8")
     except KeyboardInterrupt:
         print("Okay, I stopped loading it.")
         return False
     except Exception:
-        print("My speech model didn't load. Try downloading it again, as the README explains.")
+        print("My speech model didn't load. Delete the folder " + MODEL_FOLDER.name + " and try again.")
         return False
 
+    # Check that there is a microphone that can record for Whisper
     try:
-        # Vosk likes 16000 samples a second. If the microphone can't do that, use its own rate
-        try:
-            sample_rate = 16000
-            sounddevice.check_input_settings(samplerate=sample_rate, channels=1, dtype="int16")
-        except Exception:
-            sample_rate = int(sounddevice.query_devices(kind="input")["default_samplerate"])
-            sounddevice.check_input_settings(samplerate=sample_rate, channels=1, dtype="int16")
+        sounddevice.check_input_settings(samplerate=SAMPLE_RATE, channels=1, dtype="float32")
     except Exception:
         print("I can't find a working microphone. Check that it's plugged in and allowed in Windows settings.")
         return False
@@ -135,64 +159,116 @@ def start():
     return True
 
 
-# Listen until the user finishes a sentence, and return it as text.
-# Returns None if nobody spoke for a while, or if listening had to stop
-def listen():
+# Turn a number of seconds into a number of microphone pieces
+def pieces_in(seconds):
+    return round(seconds / SECONDS_PER_PIECE)
+
+
+# Work out how loud a piece of sound is, from 0 (silence) to 1
+def loudness(piece):
+    return float((piece ** 2).mean() ** 0.5)
+
+
+# Record one sentence. Returns None if nobody has spoken by the time to give up
+def record(give_up_time):
+    import numpy
+    import sounddevice
     sounds = queue.Queue()
 
     # The microphone calls this again and again with small pieces of sound
-    def save_sound(data, frames, time, status):
-        sounds.put(bytes(data))
+    def save_sound(data, frames, when, status):
+        sounds.put(data[:, 0].copy())
 
+    # The microphone is only on inside this "with", so never while Jarvis is speaking
+    with sounddevice.InputStream(samplerate=SAMPLE_RATE, blocksize=int(SAMPLE_RATE * SECONDS_PER_PIECE),
+                                 channels=1, dtype="float32", callback=save_sound):
+        for number in range(pieces_in(SECONDS_TO_SKIP)):
+            sounds.get(timeout=MICROPHONE_TIMEOUT)
+
+        # Measure the room noise, like a fan. The quietest piece is used in case someone is already talking
+        noise = []
+        for number in range(pieces_in(SECONDS_OF_ROOM_NOISE)):
+            noise.append(loudness(sounds.get(timeout=MICROPHONE_TIMEOUT)))
+        speech_level = max(min(noise) * TIMES_LOUDER, QUIETEST_SPEECH)
+        print("Listening...")
+
+        recording = []
+        loud_pieces = 0
+        quiet_pieces = 0
+        while True:
+            piece = sounds.get(timeout=MICROPHONE_TIMEOUT)
+            recording.append(piece)
+
+            # Count the loud pieces, and the quiet pieces since the last loud one
+            if loudness(piece) >= speech_level:
+                loud_pieces += 1
+                quiet_pieces = 0
+            else:
+                quiet_pieces += 1
+
+            # Nobody is speaking yet, so only keep the last moment of sound
+            if loud_pieces == 0:
+                recording = recording[-pieces_in(SECONDS_TO_KEEP_BEFORE):]
+                if time.monotonic() >= give_up_time:
+                    return None
+
+            # The sentence is over. Return it, or ignore it if it was too short to be speech
+            elif quiet_pieces >= pieces_in(SECONDS_OF_SILENCE) or len(recording) >= pieces_in(LONGEST_RECORDING):
+                if loud_pieces >= pieces_in(SHORTEST_SPEECH):
+                    return numpy.concatenate(recording)
+                loud_pieces = 0
+
+
+# Turn a recording into text, and print how long that took
+def transcribe(recording):
+    start_time = time.monotonic()
+    parts, details = model.transcribe(recording, language="en", vad_filter=True,
+                                      condition_on_previous_text=False, hotwords=HOTWORDS)
+    # Whisper does the work while this line collects the parts
+    text = " ".join(part.text.strip() for part in parts)
+    seconds = time.monotonic() - start_time
+    print("(Understanding that took " + str(round(seconds, 1)) + " seconds.)")
+    return text
+
+
+# Listen until the user finishes a sentence, and return it as text.
+# Returns None if nobody spoke for a while, or if listening had to stop
+def listen():
+    give_up_time = time.monotonic() + SECONDS_BEFORE_GIVING_UP
     try:
-        import sounddevice
-        import vosk
-        recognizer = vosk.KaldiRecognizer(model, sample_rate)
-        # The microphone is only on inside this "with", so never while Jarvis is speaking
-        with sounddevice.RawInputStream(samplerate=sample_rate, blocksize=int(sample_rate * SECONDS_PER_PIECE),
-                                        channels=1, dtype="int16", callback=save_sound):
-            for piece in range(int(SECONDS_TO_SKIP / SECONDS_PER_PIECE)):
-                sounds.get(timeout=MICROPHONE_TIMEOUT)
-            print("Listening...")
-
-            silent_tries = 0
-            silent_seconds = 0
-            while silent_tries < SILENT_TRIES:
-                # AcceptWaveform returns True when it hears a pause
-                if recognizer.AcceptWaveform(sounds.get(timeout=MICROPHONE_TIMEOUT)):
-                    heard = json.loads(recognizer.Result())["text"]
-                    if heard not in NOISE:
-                        return heard
-
-                # Check the words so far, so "stop listening" works even if others keep talking
-                # ("partial" is missing just after a pause, so use "" then)
-                words_so_far = json.loads(recognizer.PartialResult()).get("partial", "")
-                if any(stop in words_so_far for stop in STOP_PHRASES):
-                    return words_so_far
-
-                # Count the silence, starting again whenever someone speaks
-                if words_so_far in NOISE:
-                    silent_seconds += SECONDS_PER_PIECE
-                else:
-                    silent_seconds = 0
-                    silent_tries = 0
-                if silent_seconds >= SECONDS_PER_TRY:
-                    silent_seconds = 0
-                    silent_tries += 1
-            print("I didn't hear anything, so I stopped listening.")
+        while time.monotonic() < give_up_time:
+            recording = record(give_up_time)
+            if recording is None:
+                break
+            # If it was only noise, listen again
+            heard = transcribe(recording)
+            if tidy(heard) not in NOISE:
+                return heard
+        print("I didn't hear anything, so I stopped listening.")
     except KeyboardInterrupt:
         print("Okay, I stopped listening.")
     except Exception:
-        print("I lost the microphone, so I stopped listening.")
+        print("Something went wrong while listening, so I stopped. Check your microphone.")
     return None
 
 
-# Take out punctuation and any polite words at the start
+# Take the capitals and punctuation off one word
+def clean(word):
+    return word.lower().strip(PUNCTUATION).replace("-", "")
+
+
+# Clean every word, and take out any polite words at the start
 def tidy(heard):
-    words = heard.lower().replace(",", " ").replace("?", " ").replace(".", " ").split()
+    words = [clean(word) for word in heard.split() if clean(word) != ""]
     while len(words) > 1 and words[0] in OPENING_WORDS:
         words.pop(0)
     return " ".join(words)
+
+
+# Get the last few words exactly as they were heard, so notes keep their capitals and "10:30"
+def last_words(heard, how_many):
+    words = [word for word in heard.split() if clean(word) != ""]
+    return " ".join(words[len(words) - how_many:]).rstrip(".")
 
 
 # Did the user ask to leave voice mode?
@@ -217,7 +293,7 @@ def understand(heard):
             note_words = phrase[len(start_of_note):].split()
             if len(note_words) > 0 and note_words[0] in NOTE_JOINING_WORDS:
                 note_words.pop(0)
-            return "note", " ".join(note_words)
+            return "note", last_words(heard, len(note_words))
 
     if len(words) > MOST_COMMAND_WORDS:
         return phrase, ""

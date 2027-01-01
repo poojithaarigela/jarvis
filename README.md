@@ -24,7 +24,7 @@ Commands work in any case, so `TIME` and `Time` both work.
 
 ## Voice mode
 
-Type `voice`, wait for "Listening...", then speak. Jarvis prints what it heard, then prints its reply and says it out loud.
+Type `voice`, wait for "Listening...", then speak. Jarvis stops recording after about a second of silence. It prints what it heard, then prints its reply and says it out loud.
 
 | Say something like | What happens |
 |--------------------|--------------|
@@ -39,7 +39,7 @@ Type `voice`, wait for "Listening...", then speak. Jarvis prints what it heard, 
 | "Stop listening", "stop" or "go back to typing" | Goes back to typing |
 | "Goodbye" or "bye" | Says goodbye and exits |
 
-Pressing Ctrl+C in voice mode also goes back to typing, and so does staying silent for about 25 seconds. Jarvis can't tell voices apart, so avoid using voice mode during a call. Speech recognition runs on your computer, so your voice isn't sent anywhere.
+Pressing Ctrl+C in voice mode also goes back to typing, and so does staying silent for about 25 seconds. Jarvis can't tell voices apart, so avoid using voice mode during a call. Speech recognition runs on your computer, so your voice isn't sent anywhere. A recording can be up to 30 seconds long.
 
 ## How to run it
 
@@ -49,13 +49,24 @@ You need Python 3.
 python jarvis.py
 ```
 
-Typing needs no extra libraries. To use voice mode, set it up once:
+Typing needs no extra libraries. Voice mode uses [faster-whisper](https://pypi.org/project/faster-whisper/), which doesn't work with Python 3.15 yet, so use Python 3.14 for it. On Windows, set it up once in this project folder:
 
-1. Install the libraries:
+1. Make a separate place for the libraries:
 
    ```
-   python -m pip install -r requirements.txt
+   py -3.14 -m venv .venv
    ```
 
-2. Download the [small Indian English speech model](https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip) (36 MB).
-3. Unzip it into this project folder, so that `vosk-model-small-en-in-0.4` sits next to `jarvis.py`.
+2. Install them:
+
+   ```
+   .venv\Scripts\python -m pip install -r requirements.txt
+   ```
+
+Then start Jarvis like this whenever you want to use voice mode:
+
+```
+.venv\Scripts\python jarvis.py
+```
+
+The first time you type `voice`, Jarvis downloads its speech model (about 500 MB) into the folder `whisper-small.en`. After that, voice mode works without the internet. It's free and needs no account.
