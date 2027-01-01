@@ -43,8 +43,11 @@ NOTE_PHRASES = [
 # Little words between the note phrase and the note, like "remember to buy milk"
 NOTE_JOINING_WORDS = ["that", "to", "saying"]
 
+# Ways to start an open command. The last two are how the model sometimes mishears "open"
+OPEN_PHRASES = ["open", "oh penn", "oh pen"]
+
 # Short sounds the model often "hears" in background noise
-NOISE = ["", "the", "a", "huh", "uh", "um", "hmm"]
+NOISE = ["", "the", "a", "huh", "uh", "um", "hmm", "oh"]
 
 # These are filled in by start() and speak()
 model = None
@@ -218,7 +221,8 @@ def understand(heard):
 
     if len(words) > MOST_COMMAND_WORDS:
         return phrase, ""
-    if "bye" in words or "goodbye" in words or phrase == "good bye":
+    # "by jarvis" is how the model sometimes mishears "bye jarvis"
+    if "bye" in words or "goodbye" in words or phrase == "good bye" or phrase == "by jarvis":
         return "bye", ""
     if "notes" in words or "my note" in phrase:
         return "notes", ""
@@ -228,4 +232,9 @@ def understand(heard):
         return "date", ""
     if "help" in words or "what can you do" in phrase:
         return "help", ""
+    # Keep the name of the site, like "open student vault", so Jarvis knows what to open.
+    # This comes last, so "open my notes" still shows the notes
+    for start_of_open in OPEN_PHRASES:
+        if phrase == start_of_open or phrase.startswith(start_of_open + " "):
+            return "open" + phrase[len(start_of_open):], ""
     return phrase, ""

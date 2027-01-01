@@ -1,12 +1,71 @@
+import webbrowser
 from datetime import datetime
+from difflib import SequenceMatcher
 
 import voice
+
+# The websites Jarvis can open. To add one, write its name in small letters, then its address
+SITES = {
+    "enigma lab": "https://poojithaarigela.github.io/enigma-lab/",
+    "student vault": "https://poojithaarigela.github.io/student-vault/",
+    "github": "https://github.com/poojithaarigela",
+    "leetcode": "https://leetcode.com",
+    "tryhackme": "https://tryhackme.com",
+}
+
+# Extra names for the sites in voice mode: short names, and ways the model mishears them
+SPOKEN_NAMES = {
+    "leetcode": ["lead code", "neat code"],
+    "github": ["get hub"],
+    "student vault": ["vault"],
+    "enigma lab": ["lab"],
+}
+
+# How alike two names must be to count as a match, from 0 (nothing alike) to 1 (the same)
+CLOSE_ENOUGH = 0.6
 
 # Make the goodbye message, using a default name if none was given
 def goodbye(name):
     if name.strip() == "":
         name = "Poojitha"
     return "Goodbye, " + name + "! See you soon."
+
+# Find the site that sounds most like what was heard. Returns "" if none is close enough
+def closest_site(heard):
+    heard = heard.replace(" ", "")
+    best_site = ""
+    best_score = 0
+    for site in SITES:
+        # Compare with the site's own name and its extra spoken names
+        for name_to_try in [site] + SPOKEN_NAMES.get(site, []):
+            score = SequenceMatcher(None, heard, name_to_try.replace(" ", "")).ratio()
+            # Remember the best match so far
+            if score > best_score:
+                best_site = site
+                best_score = score
+    if best_score >= CLOSE_ENOUGH:
+        return best_site
+    return ""
+
+# Open one of the sites in the browser, and return what Jarvis should reply
+def open_site(wanted):
+    # The model can mishear names, so in voice mode use the closest site
+    if voice_mode:
+        wanted = closest_site(wanted)
+    # Ignore capitals and spaces, so "Leet Code" matches "leetcode"
+    wanted = wanted.lower().replace(" ", "")
+    for site in SITES:
+        if site.replace(" ", "") == wanted:
+            # The browser can fail by returning False or by raising an error
+            try:
+                opened = webbrowser.open(SITES[site])
+            except Exception:
+                opened = False
+            if opened:
+                return "Opening " + site + "."
+            return "Sorry, I couldn't open the browser."
+    # No name was given, or it isn't one of the sites
+    return "I can open: " + ", ".join(SITES) + "."
 
 # Print a reply, and say it out loud too in voice mode
 def reply(text):
@@ -105,6 +164,10 @@ while True:
         for number, note in enumerate(notes, start=1):
             reply(str(number) + ". " + note.strip())
 
+    # Open a website. Whatever comes after "open" is the name of the site
+    elif command == "open" or command.startswith("open "):
+        reply(open_site(command[len("open"):]))
+
     # Start voice mode, if the microphone and libraries are ready
     elif command == "voice" and not voice_mode:
         if voice.start():
@@ -123,9 +186,9 @@ while True:
     # List the commands Jarvis understands
     elif command == "help":
         if voice_mode:
-            reply("You can say: time, date, note, notes, help, bye, or stop listening.")
+            reply("You can say: time, date, note, notes, open, help, bye, or stop listening.")
         else:
-            print("I understand: time, date, note, notes, voice, help, bye")
+            print("I understand: time, date, note, notes, open, voice, help, bye")
 
     # Say goodbye and stop the loop
     elif command == "bye":

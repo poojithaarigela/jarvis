@@ -15,6 +15,7 @@ A tiny command-line assistant written in Python, made while learning the basics.
 | `date`  | Shows today's date |
 | `note`  | Asks what to remember and saves it with today's date |
 | `notes` | Shows all your saved notes, numbered |
+| `open`  | Opens one of my websites, like `open leetcode`. On its own, it lists the sites |
 | `voice` | Starts voice mode, so you can talk instead of type |
 | `help`  | Lists the commands |
 | `bye`   | Says goodbye and exits |
@@ -32,6 +33,8 @@ Type `voice`, wait for "Listening...", then speak. Jarvis prints what it heard, 
 | "Take a note, buy milk" | Saves "buy milk" as a note |
 | "Take a note" | Asks what to remember, then saves it |
 | "Show my notes" | Reads your notes |
+| "Open student vault" | Opens that website in the browser |
+| "Open" | Lists the websites it can open |
 | "Help" | Lists what you can say |
 | "Stop listening", "stop" or "go back to typing" | Goes back to typing |
 | "Goodbye" or "bye" | Says goodbye and exits |
