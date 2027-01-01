@@ -15,7 +15,7 @@ A tiny command-line assistant written in Python, made while learning the basics.
 | `date`  | Shows today's date |
 | `note`  | Asks what to remember and saves it with today's date |
 | `notes` | Shows all your saved notes, numbered |
-| `open`  | Opens one of my websites, like `open leetcode`. On its own, it lists the sites |
+| `open`  | Opens one of my websites, like `open leetcode`, or a common one, like `open youtube`. Searches Google for anything else, like `open cat videos`. On its own, it lists the sites |
 | `voice` | Starts voice mode, so you can talk instead of type |
 | `help`  | Lists the commands |
 | `bye`   | Says goodbye and exits |
@@ -34,12 +34,14 @@ Type `voice`, wait for "Listening...", then speak. Jarvis stops recording after 
 | "Take a note" | Asks what to remember, then saves it |
 | "Show my notes" | Reads your notes |
 | "Open student vault" | Opens that website in the browser |
+| "Open YouTube" | Opens a common website |
+| "Open cat videos" | Searches Google for "cat videos" |
 | "Open" | Lists the websites it can open |
 | "Help" | Lists what you can say |
 | "Stop listening", "stop" or "go back to typing" | Goes back to typing |
 | "Goodbye" or "bye" | Says goodbye and exits |
 
-Pressing Ctrl+C in voice mode also goes back to typing, and so does staying silent for about 25 seconds. Jarvis can't tell voices apart, so avoid using voice mode during a call. Speech recognition runs on your computer, so your voice isn't sent anywhere. A recording can be up to 30 seconds long.
+Pressing Ctrl+C in voice mode also goes back to typing, and so does staying silent for about 25 seconds. Jarvis can't tell voices apart, so avoid using voice mode during a call. Speech recognition runs on your computer, so your voice isn't sent anywhere. If you ask Jarvis to open something it doesn't know, those words are sent to Google as a search. Sentences of more than 8 words are ignored, unless they are notes. A recording can be up to 30 seconds long.
 
 ## How to run it
 

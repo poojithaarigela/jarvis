@@ -1,10 +1,11 @@
 import webbrowser
 from datetime import datetime
 from difflib import SequenceMatcher
+from urllib.parse import urlencode
 
 import voice
 
-# The websites Jarvis can open. To add one, write its name in small letters, then its address
+# My own websites, which always come first. To add one, write its name in small letters, then its address
 SITES = {
     "enigma lab": "https://poojithaarigela.github.io/enigma-lab/",
     "student vault": "https://poojithaarigela.github.io/student-vault/",
@@ -13,7 +14,27 @@ SITES = {
     "tryhackme": "https://tryhackme.com",
 }
 
-# Extra names for the sites in voice mode: short names, and ways the model mishears them
+# Common websites, opened only by their exact name
+COMMON_SITES = {
+    "youtube": "https://www.youtube.com/",
+    "gmail": "https://mail.google.com/",
+    "google": "https://www.google.com/",
+    "whatsapp": "https://web.whatsapp.com/",
+    "whatsapp web": "https://web.whatsapp.com/",
+    "linkedin": "https://www.linkedin.com/",
+    "notion": "https://www.notion.com/",
+    "spotify": "https://open.spotify.com/",
+    "instagram": "https://www.instagram.com/",
+    "kaggle": "https://www.kaggle.com/",
+    "coursera": "https://www.coursera.org/",
+    "chatgpt": "https://chatgpt.com/",
+    "claude": "https://claude.ai/",
+}
+
+# Anything else is searched for here
+SEARCH_ADDRESS = "https://www.google.com/search?"
+
+# Extra names for my own sites in voice mode: short names, and ways the model mishears them
 SPOKEN_NAMES = {
     "leetcode": ["lead code", "neat code"],
     "github": ["get hub"],
@@ -21,8 +42,9 @@ SPOKEN_NAMES = {
     "enigma lab": ["lab"],
 }
 
-# How alike two names must be to count as a match, from 0 (nothing alike) to 1 (the same)
-CLOSE_ENOUGH = 0.6
+# How alike two names must be to count as a match, from 0 (nothing alike) to 1 (the same).
+# "fault" scores 0.80 against "vault", so this has to be higher than that
+CLOSE_ENOUGH = 0.82
 
 # Make the goodbye message, using a default name if none was given
 def goodbye(name):
@@ -30,7 +52,7 @@ def goodbye(name):
         name = "Poojitha"
     return "Goodbye, " + name + "! See you soon."
 
-# Find the site that sounds most like what was heard. Returns "" if none is close enough
+# Find my own site that sounds most like what was heard. Returns "" if none is close enough
 def closest_site(heard):
     heard = heard.replace(" ", "")
     best_site = ""
@@ -47,25 +69,45 @@ def closest_site(heard):
         return best_site
     return ""
 
-# Open one of the sites in the browser, and return what Jarvis should reply
-def open_site(wanted):
-    # The model can mishear names, so in voice mode use the closest site
-    if voice_mode:
-        wanted = closest_site(wanted)
-    # Ignore capitals and spaces, so "Leet Code" matches "leetcode"
-    wanted = wanted.lower().replace(" ", "")
-    for site in SITES:
-        if site.replace(" ", "") == wanted:
-            # The browser can fail by returning False or by raising an error
-            try:
-                opened = webbrowser.open(SITES[site])
-            except Exception:
-                opened = False
-            if opened:
-                return "Opening " + site + "."
-            return "Sorry, I couldn't open the browser."
-    # No name was given, or it isn't one of the sites
-    return "I can open: " + ", ".join(SITES) + "."
+# Find a site by its exact name, ignoring capitals and spaces. Returns "" if it isn't there
+def exact_site(wanted, sites):
+    for site in sites:
+        if site.replace(" ", "") == wanted.lower().replace(" ", ""):
+            return site
+    return ""
+
+# Open a web address in the browser, and return the message, or say that it didn't work
+def open_page(address, message):
+    # The browser can fail by returning False or by raising an error
+    try:
+        opened = webbrowser.open(address)
+    except Exception:
+        opened = False
+    if opened:
+        return message
+    return "Sorry, I couldn't open the browser."
+
+# Open a site or search for the words, and return what Jarvis should reply
+def open_anything(wanted):
+    wanted = wanted.strip()
+    # Only "open" was said, so list the sites
+    if wanted == "":
+        return "I can open: " + ", ".join(list(SITES) + list(COMMON_SITES)) + ". I'll search Google for anything else."
+
+    # My own sites come first. In voice mode, the closest match counts too
+    site = exact_site(wanted, SITES)
+    if site == "" and voice_mode:
+        site = closest_site(wanted)
+    if site != "":
+        return open_page(SITES[site], "Opening " + site + ".")
+
+    # Common sites need their exact name
+    site = exact_site(wanted, COMMON_SITES)
+    if site != "":
+        return open_page(COMMON_SITES[site], "Opening " + site + ".")
+
+    # Search for anything else. urlencode makes the words safe, so they can only ever be a search
+    return open_page(SEARCH_ADDRESS + urlencode({"q": wanted}), "Searching for " + wanted + ".")
 
 # Print a reply, and say it out loud too in voice mode
 def reply(text):
@@ -164,9 +206,9 @@ while True:
         for number, note in enumerate(notes, start=1):
             reply(str(number) + ". " + note.strip())
 
-    # Open a website. Whatever comes after "open" is the name of the site
+    # Open a website or search. Whatever comes after "open" is the site or the words to search for
     elif command == "open" or command.startswith("open "):
-        reply(open_site(command[len("open"):]))
+        reply(open_anything(command[len("open"):]))
 
     # Start voice mode, if the microphone and libraries are ready
     elif command == "voice" and not voice_mode:
@@ -194,6 +236,10 @@ while True:
     elif command == "bye":
         reply(goodbye(name))
         break
+
+    # Long sentences are probably other people talking, so they are never searched for
+    elif command == "too long":
+        print("That was too long to be a command, so I ignored it.")
 
     # Anything else is a command Jarvis doesn't know. In voice mode this is only printed,
     # so Jarvis doesn't keep talking when it hears other people

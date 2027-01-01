@@ -11,7 +11,8 @@ MODEL_FOLDER = Path(__file__).parent / ("whisper-" + MODEL_NAME)
 MODEL_SIZE = "500 MB"
 
 # Names the model should expect to hear, so it spells them correctly
-HOTWORDS = "Enigma Lab, Student Vault, GitHub, LeetCode, TryHackMe, Jarvis"
+HOTWORDS = ("Enigma Lab, Student Vault, GitHub, LeetCode, TryHackMe, Jarvis, "
+            "YouTube, Spotify, Instagram, Kaggle, Coursera, ChatGPT, Claude")
 
 # Whisper needs 16000 samples a second. The microphone sends them in pieces this many seconds long
 SAMPLE_RATE = 16000
@@ -280,6 +281,10 @@ def wants_to_stop(heard):
 # Turn what was heard into a command and, for notes, the text of the note.
 # If nothing matches, the command is just what was heard
 def understand(heard):
+    # Whisper sometimes joins two words, like "OpenSpotify", so split them again
+    if heard.startswith("Open") and heard[4:5].isupper():
+        heard = "Open " + heard[4:]
+
     phrase = tidy(heard)
     words = phrase.split()
 
@@ -296,21 +301,22 @@ def understand(heard):
             return "note", last_words(heard, len(note_words))
 
     if len(words) > MOST_COMMAND_WORDS:
-        return phrase, ""
+        return "too long", ""
+    # Check this before "open", so "open my notes" shows the notes
+    if "notes" in words or "my note" in phrase:
+        return "notes", ""
+    # Check "open" before the rest, so "open date ideas" isn't mistaken for "date".
+    # Keep the words after it, so Jarvis knows what to open
+    for start_of_open in OPEN_PHRASES:
+        if phrase == start_of_open or phrase.startswith(start_of_open + " "):
+            return "open" + phrase[len(start_of_open):], ""
     # "by jarvis" is how the model sometimes mishears "bye jarvis"
     if "bye" in words or "goodbye" in words or phrase == "good bye" or phrase == "by jarvis":
         return "bye", ""
-    if "notes" in words or "my note" in phrase:
-        return "notes", ""
     if "time" in words:
         return "time", ""
     if "date" in words or "day" in words or "today" in words:
         return "date", ""
     if "help" in words or "what can you do" in phrase:
         return "help", ""
-    # Keep the name of the site, like "open student vault", so Jarvis knows what to open.
-    # This comes last, so "open my notes" still shows the notes
-    for start_of_open in OPEN_PHRASES:
-        if phrase == start_of_open or phrase.startswith(start_of_open + " "):
-            return "open" + phrase[len(start_of_open):], ""
     return phrase, ""
