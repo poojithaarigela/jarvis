@@ -16,6 +16,7 @@ A tiny command-line assistant written in Python, made while learning the basics.
 | `note`  | Asks what to remember and saves it with today's date |
 | `notes` | Shows all your saved notes, numbered |
 | `open`  | Opens one of my websites, like `open leetcode`, or a common one, like `open youtube`. Searches Google for anything else, like `open cat videos`. On its own, it lists the sites |
+| `calc`  | Adds two numbers, like `calc 2 3`, `calc 2 + 3` or `calc 2 plus 3`. On its own, it asks for the numbers |
 | `voice` | Starts voice mode, so you can talk instead of type |
 | `help`  | Lists the commands |
 | `bye`   | Says goodbye and exits |
@@ -37,6 +38,7 @@ Type `voice`, wait for "Listening...", then speak. Jarvis stops recording after 
 | "Open YouTube" | Opens a common website |
 | "Open cat videos" | Searches Google for "cat videos" |
 | "Open" | Lists the websites it can open |
+| "Calculate two plus three" | Adds the numbers and says the answer |
 | "Help" | Lists what you can say |
 | "Stop listening", "stop" or "go back to typing" | Goes back to typing |
 | "Goodbye" or "bye" | Says goodbye and exits |

@@ -71,6 +71,14 @@ PUNCTUATION = ".,?!:;\"'()-\u2026\u2018\u2019\u201c\u201d"
 # Ways to start an open command. The last two are how the model sometimes mishears "open"
 OPEN_PHRASES = ["open", "oh penn", "oh pen"]
 
+# Ways to start a calc command
+CALC_WORDS = ["calc", "calculate"]
+
+# Number words. Each word's place in the list gives its value, so "zero" is 0 and "twenty" is 2 tens
+SMALL_NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+                 "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+
 # Words the model often "hears" in background noise
 NOISE = ["", "the", "a", "huh", "uh", "um", "hmm", "oh", "you", "thank you", "thanks for watching"]
 
@@ -272,6 +280,53 @@ def last_words(heard, how_many):
     return " ".join(words[len(words) - how_many:]).rstrip(".")
 
 
+# Turn number words into digits, so "two plus minus twenty-five" becomes "2 + -25". Knows words up to ninety-nine
+def words_to_digits(heard):
+    text = heard.lower().replace(",", "").replace("+", " + ").replace("plus", "+")
+    for ten in TENS[2:]:
+        text = text.replace(ten + "-", ten + " ")
+
+    result = []
+    sign = ""
+    after_ten = False
+    for word in text.split():
+        word = word.rstrip(".?!")
+        was_after_ten = after_ten
+        after_ten = word in TENS[2:]
+
+        # "Minus" makes a number negative only at the start or after "plus". "Five minus three" isn't adding
+        if word in ["minus", "negative", "-"] and (len(result) == 0 or result[-1] == "+"):
+            sign = "-"
+            continue
+        # "Two point five" becomes "2." here, and the 5 is joined on next
+        if word == "point" and len(result) > 0 and result[-1][-1].isdigit():
+            result[-1] += "."
+            continue
+
+        if word in SMALL_NUMBERS:
+            word = str(SMALL_NUMBERS.index(word))
+        elif after_ten:
+            word = str(TENS.index(word) * 10)
+
+        if len(result) > 0 and result[-1].endswith("."):
+            result[-1] += word
+        # "Twenty" then "five" is 25, so swap the 0 for the 5
+        elif was_after_ten and len(word) == 1 and word in "123456789":
+            result[-1] = result[-1][:-1] + word
+        elif word != "":
+            result.append(sign + word)
+            sign = ""
+    return " ".join(result)
+
+
+# Get everything after "calc" exactly as it was heard, because tidy() would lose minus signs
+def after_calc(heard):
+    words = heard.split()
+    while clean(words[0]) not in CALC_WORDS:
+        words.pop(0)
+    return " ".join(words[1:])
+
+
 # Did the user ask to leave voice mode?
 def wants_to_stop(heard):
     phrase = tidy(heard)
@@ -302,6 +357,9 @@ def understand(heard):
 
     if len(words) > MOST_COMMAND_WORDS:
         return "too long", ""
+    # Pass the numbers on as digits, so "calculate two plus three" becomes "calc 2 + 3"
+    if len(words) > 0 and words[0] in CALC_WORDS:
+        return ("calc " + words_to_digits(after_calc(heard))).strip(), ""
     # Check this before "open", so "open my notes" shows the notes
     if "notes" in words or "my note" in phrase:
         return "notes", ""

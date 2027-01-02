@@ -1,5 +1,6 @@
 import webbrowser
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from difflib import SequenceMatcher
 from urllib.parse import urlencode
 
@@ -45,6 +46,9 @@ SPOKEN_NAMES = {
 # How alike two names must be to count as a match, from 0 (nothing alike) to 1 (the same).
 # "fault" scores 0.80 against "vault", so this has to be higher than that
 CLOSE_ENOUGH = 0.82
+
+# What Jarvis says when calc doesn't get two numbers
+CALC_EXAMPLE = "Sorry, I need two numbers to add. Try something like: calc 2 + 3"
 
 # Make the goodbye message, using a default name if none was given
 def goodbye(name):
@@ -108,6 +112,69 @@ def open_anything(wanted):
 
     # Search for anything else. urlencode makes the words safe, so they can only ever be a search
     return open_page(SEARCH_ADDRESS + urlencode({"q": wanted}), "Searching for " + wanted + ".")
+
+# Turn text into a number. Returns None if it isn't one
+def read_number(text):
+    # Only allow digits, dots and minus signs, because Decimal also accepts words like "infinity"
+    if text.strip("0123456789.-") != "":
+        return None
+    try:
+        # Decimal is exact, so 0.1 + 0.2 is 0.3 and not 0.30000000000000004
+        return Decimal(text)
+    except InvalidOperation:
+        return None
+
+# Turn a number into text, without extra zeros at the end, so 5.0 becomes 5
+def show_number(number):
+    text = format(number, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text
+
+# Add two numbers, and return a message like "2 + 3 = 5"
+def add_numbers(first, second):
+    total = first + second
+    return show_number(first) + " + " + show_number(second) + " = " + show_number(total)
+
+# Ask for one number by typing or listening. Returns None if the user left voice mode instead
+def ask_for_number(question):
+    if not voice_mode:
+        return input(question + " ").strip()
+    reply(question)
+    # Ctrl+C during that question turns voice mode off, so check before listening
+    heard = None
+    if voice_mode:
+        heard = voice.listen()
+    if heard is None or voice.wants_to_stop(heard):
+        if voice_mode:
+            stop_voice_mode()
+        return None
+    print("You said: " + heard)
+    return voice.words_to_digits(heard)
+
+# Work out a sum like "2 3", "2 + 3" or "2 plus 3", and return what Jarvis should reply
+def calculate(wanted):
+    words = wanted.replace("+", " plus ").split()
+    # Only "calc" was said, so ask for the numbers
+    if len(words) == 0:
+        for question in ["What's the first number?", "What's the second number?"]:
+            answer = ask_for_number(question)
+            if answer is None:
+                return ""
+            if read_number(answer) is None:
+                return CALC_EXAMPLE
+            words.append(answer)
+    # Take out the "plus" in the middle
+    elif len(words) == 3 and words[1] == "plus":
+        words.pop(1)
+
+    if len(words) != 2:
+        return CALC_EXAMPLE
+    first = read_number(words[0])
+    second = read_number(words[1])
+    if first is None or second is None:
+        return CALC_EXAMPLE
+    return add_numbers(first, second)
 
 # Print a reply, and say it out loud too in voice mode
 def reply(text):
@@ -210,6 +277,13 @@ while True:
     elif command == "open" or command.startswith("open "):
         reply(open_anything(command[len("open"):]))
 
+    # Add two numbers. Whatever comes after "calc" is the sum
+    elif command == "calc" or command.startswith("calc "):
+        answer = calculate(command[len("calc"):])
+        # The answer is empty if the user left voice mode instead of saying a number
+        if answer != "":
+            reply(answer)
+
     # Start voice mode, if the microphone and libraries are ready
     elif command == "voice" and not voice_mode:
         if voice.start():
@@ -228,9 +302,9 @@ while True:
     # List the commands Jarvis understands
     elif command == "help":
         if voice_mode:
-            reply("You can say: time, date, note, notes, open, help, bye, or stop listening.")
+            reply("You can say: time, date, note, notes, open, calc, help, bye, or stop listening.")
         else:
-            print("I understand: time, date, note, notes, open, voice, help, bye")
+            print("I understand: time, date, note, notes, open, calc, voice, help, bye")
 
     # Say goodbye and stop the loop
     elif command == "bye":
